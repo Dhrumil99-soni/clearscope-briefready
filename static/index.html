@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BriefReady</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#17202a;--blue:#1f4fd1;--line:#d8dee9;--confirmed:#cff2d8;--unclear:#ffe7a3;--missing:#fad4da;--added:#dbe6ff}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1100px;padding:24px 16px;font:16px/1.55 "Source Sans 3",system-ui,sans-serif;color:var(--ink);background:#fbfcfe}
+h1,h2{font-family:"Bricolage Grotesque",system-ui,sans-serif;line-height:1.2}
+h1{font-size:2.4rem;margin:0}
+textarea,input,select,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:#fff}
+textarea{width:100%}
+button{cursor:pointer;font-weight:600}
+.main{background:var(--blue);border-color:var(--blue);color:#fff}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;align-items:center}
+.cols{display:grid;gap:24px}
+@media(min-width:850px){.cols{grid-template-columns:2fr 3fr;align-items:start}.src{position:sticky;top:12px}}
+#source{white-space:pre-wrap;overflow-wrap:anywhere;font-size:1.15rem;line-height:2}
+mark.confirmed{background:var(--confirmed)}mark.unclear{background:var(--unclear)}
+.point{border:1px solid var(--line);border-left:8px solid;border-radius:6px;padding:8px 10px;margin-bottom:8px;background:#fff}
+.point.confirmed{border-left-color:#3f9d5a}.point.unclear{border-left-color:#d99b00}.point.missing{border-left-color:#c73652}.point.added{border-left-color:var(--blue)}
+.point input{flex:1;min-width:180px}
+.note{font-size:.92rem;color:#4c5868}
+</style>
+</head>
+<body>
+<h1>BriefReady</h1>
+<p>Paste a client’s request. See what is decided, what is unclear and what to ask.</p>
+<textarea id="req" rows="6" maxlength="5000" aria-label="Client request" placeholder="Paste the client’s message here"></textarea>
+<div class="row">
+  <select id="type" aria-label="Project type"><option value="website">Website</option><option value="app">App</option><option value="design">Design</option><option value="other">Other</option></select>
+  <button class="main" id="go">Review request</button>
+  <button id="sample">Try a sample</button>
+</div>
+<p class="note">Phone numbers and emails are hidden before the text goes to the AI. Remove names and other private details first.</p>
+<p id="msg" role="status"></p>
+<div id="out" hidden>
+  <div class="cols">
+    <section class="src"><h2>Original request</h2><div id="source"></div><p class="note">Green is Confirmed, yellow is Unclear.</p><div id="unused" class="note"></div></section>
+    <section><h2>Review the points</h2><div id="points"></div><button id="add">Add a point</button></section>
+  </div>
+  <h2>Draft brief and checklist</h2>
+  <textarea id="brief" rows="22" aria-label="Draft brief"></textarea>
+  <div class="row"><button class="main" id="copy">Copy brief</button><button id="copyq">Copy questions</button><button id="rebuild">Rebuild from points</button></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const LABEL={confirmed:'Confirmed',unclear:'Unclear',missing:'Missing',added:'Added by you'};
+let pts=[],original='',touched=false;
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+
+async function review(){
+  original=$('req').value.trim();
+  if(!original){$('msg').textContent='Paste a client request first.';return}
+  $('go').disabled=true;$('msg').textContent='Reviewing…';
+  try{
+    const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:original,project_type:$('type').value})});
+    if(!r.ok)throw new Error(r.status===429?'Too many requests. Wait a few minutes.':'The review failed. Try again.');
+    const d=await r.json();
+    pts=d.points.concat(d.missing);touched=false;
+    $('msg').textContent=!d.ai?'The AI is unavailable, so only the fixed checks ran. Nothing is marked Confirmed.':d.rejected?d.rejected+' AI suggestion(s) rejected because the quote was not in the request.':'';
+    $('out').hidden=false;
+    showSource(d);showPoints();build();
+  }catch(e){$('msg').textContent=e.message}
+  $('go').disabled=false;
+}
+function showSource(d){
+  const box=$('source');box.textContent='';let at=0;
+  d.points.forEach(p=>{
+    if(p.end<=at)return;
+    const from=Math.max(at,p.start);
+    box.append(d.text.slice(at,from),el('mark',d.text.slice(from,p.end),p.status));at=p.end;
+  });
+  box.append(d.text.slice(at));
+  $('unused').textContent=d.unused.length?'Check these, no point uses them: '+d.unused.join(' | '):'';
+}
+function showPoints(){
+  const box=$('points');box.textContent='';
+  pts.forEach((p,i)=>{
+    const card=el('div','','point '+p.status),row=el('div','','row'),sel=el('select'),inp=el('input'),del=el('button','Remove');
+    (p.quote?['confirmed','unclear','added']:['missing','added']).forEach(s=>sel.add(new Option(LABEL[s],s)));
+    sel.value=p.status;sel.setAttribute('aria-label','Label');inp.value=p.summary;inp.setAttribute('aria-label','Point');
+    sel.onchange=()=>{p.status=sel.value;card.className='point '+p.status;build()};
+    inp.oninput=()=>{p.summary=inp.value;p.status=sel.value='added';card.className='point added';build()};
+    del.onclick=()=>{pts.splice(i,1);showPoints();build()};
+    row.append(sel,inp,del);card.append(row);
+    if(p.quote)card.append(el('div','Client wrote: “'+p.quote+'”','note'));
+    if(p.question)card.append(el('div','Ask: '+p.question,'note'));
+    box.append(card);
+  });
+}
+function questions(){
+  const q=pts.filter(p=>['unclear','missing'].includes(p.status)&&p.question).sort((a,b)=>a.priority-b.priority).map(p=>p.question);
+  return [...new Set(q)].slice(0,7).map((x,i)=>(i+1)+'. '+x).join('\n')||'No open questions.';
+}
+function build(){
+  if(touched)return;
+  const of=s=>pts.filter(p=>p.status===s&&p.summary);
+  const sec=(title,list)=>title+'\n'+(list.join('\n')||'- None yet')+'\n\n';
+  const work=pts.filter(p=>p.summary&&p.status!=='missing'&&(p.status==='added'||['deliverable','feature'].includes(p.category)));
+  $('brief').value='PROJECT BRIEF (draft)\n\n'
+    +sec('CONFIRMED BY THE CLIENT',of('confirmed').map(p=>'- '+p.summary+' (client: "'+p.quote+'")'))
+    +sec('ADDED BY ME',of('added').map(p=>'- '+p.summary))
+    +sec('UNCLEAR, TO BE CONFIRMED',of('unclear').map(p=>'- '+p.summary+(p.quote?' (client: "'+p.quote+'")':'')))
+    +sec('DECISIONS STILL MISSING',of('missing').map(p=>'- '+p.summary))
+    +sec('DELIVERABLES CHECKLIST',work.map(p=>'[ ] '+p.summary+(p.status==='unclear'?' (to be confirmed)':'')))
+    +'QUESTIONS FOR THE CLIENT\n'+questions()+'\n\nORIGINAL REQUEST\n"'+original+'"';
+}
+function copy(text){navigator.clipboard.writeText(text).then(()=>$('msg').textContent='Copied.',()=>$('msg').textContent='Copy failed. Select the text and copy it.')}
+$('go').onclick=review;
+$('sample').onclick=()=>{$('req').value='Hi, I need a modern website for my bakery. Home, menu and contact pages. Customers should be able to order. I’ll send photos later. Need it ASAP, budget is tight.'};
+$('add').onclick=()=>{pts.push({status:'added',category:'feature',summary:'',quote:'',question:'',priority:2});showPoints()};
+$('brief').oninput=()=>touched=true;
+$('rebuild').onclick=()=>{touched=false;build()};
+$('copy').onclick=()=>copy($('brief').value);
+$('copyq').onclick=()=>copy(questions());
+</script>
+</body>
+</html>
