@@ -94,8 +94,7 @@ function showPoints(){
 }
 function questions(){
   const q=pts.filter(p=>['unclear','missing'].includes(p.status)&&p.question).sort((a,b)=>a.priority-b.priority).map(p=>p.question);
-  return [...new Set(q)].slice(0,7).map((x,i)=>(i+1)+'. '+x).join('\n')||'No open questions.';
-}
+  return [...new Set(q)].slice(0,10).map((x,i)=>(i+1)+'. '+x).join('\n')||'No open questions.';}
 function build(){
   if(touched)return;
   const of=s=>pts.filter(p=>p.status===s&&p.summary);
