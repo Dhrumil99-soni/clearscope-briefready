@@ -110,3 +110,7 @@ Three major improvements planned for Round 3:
 ---
 
 **ClearScope — Built to turn unclear conversations into clearer project beginnings.**
+
+## AI Use
+
+The application code, tests, README and project PDF were prepared with significant help from AI assistants, including Claude by Anthropic. The product calls the openai/gpt-oss-120b model through Groq. The team set up the accounts, deployed the app and tested it by hand.
