@@ -16,7 +16,7 @@ PRIORITY = {"deliverable": 0, "feature": 0, "date": 1, "budget": 1, "constraint"
 
 VAGUE = [  # pattern, category, question
     (r"asap|soon|quickly|urgent(ly)?", "date", "What is the latest delivery date you can accept?"),
-    (r"later", "date", "By which date will this happen?"),
+    (r"later", "date", "By which date will you send or finish this?"),
     (r"cheap|affordable|tight budget|budget is tight|low budget", "budget", "What is the maximum budget?"),
     (r"modern|clean|nice|attractive|professional|beautiful|good[- ]looking", "design", "Which examples do you like the look of?"),
     (r"simple|basic|user[- ]friendly|easy", "feature", "What must it include, and what can be left out?"),
@@ -122,13 +122,27 @@ def analyze(ask: Ask, request: Request):
             continue
         quote = m.group()
         status = "confirmed" if p.status == "confirmed" else "unclear"
-        question = p.question
+        question, summary, start = p.question, p.summary, m.start()
+        # "modern website for my shop": the website is clear, only "modern" is not
+        adj = re.match(r"(?:(?:a|an) )?(modern|clean|nice|attractive|professional|beautiful|simple|basic) +", quote, re.I)
+        if adj and len(quote[adj.end():].split()) >= 3:
+            start += adj.end()
+            quote = quote[adj.end():]
+            summary = re.sub(rf"\b{adj.group(1)} +", "", summary, flags=re.I)
+            status, question = "confirmed", ""
         for pattern, _, q in VAGUE:  # vague wording can never be Confirmed
             if re.search(rf"\b({pattern})(?!\w)", quote, re.I):
                 status, question = "unclear", question or f'{q} (about "{quote}")'
         if status == "unclear" and not question:
             question = f'What exactly do you mean by "{quote}"?'
-        points.append(point(status, p.category, p.summary, question if status == "unclear" else "", quote, m.start()))
+        points.append(point(status, p.category, summary, question if status == "unclear" else "", quote, start))
+
+    # drop a shorter unclear point that sits inside another short one
+    points = [b for i, b in enumerate(points) if not any(
+        i != j and a["status"] == b["status"] == "unclear" and len(a["quote"].split()) <= 6
+        and a["start"] <= b["start"] and b["end"] <= a["end"]
+        and (len(a["quote"]) > len(b["quote"]) or j < i)
+        for j, a in enumerate(points))]
 
     for pattern, category, q in VAGUE:  # fixed rules catch vague words the AI missed
         for m in re.finditer(rf"\b({pattern})(?!\w)", text, re.I):
