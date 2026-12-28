@@ -61,3 +61,9 @@ def test_contact_details_are_hidden():
 def test_very_long_request_is_refused():
     with pytest.raises(ValidationError):
         app.Ask(text="a" * 5001)
+
+
+def test_order_with_a_stated_method_can_be_confirmed(monkeypatch):
+    quote = "Customers should order through WhatsApp"
+    d = run(monkeypatch, quote + ".", [(quote, "confirmed")])
+    assert [p["status"] for p in d["points"]] == ["confirmed"]

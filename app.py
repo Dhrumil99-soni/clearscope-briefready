@@ -24,6 +24,17 @@ VAGUE = [  # pattern, category, question
     (r"etc\.?|and so on|some", "feature", "What else exactly should be included?"),
 ]
 
+# ordering or booking is clear once the client says how
+METHOD = r"\b(whatsapp|form|upi|cash|cod|cards?|online payment|pay online|phone|call|e-?mail)\b"
+
+
+def method_stated(text, pos, pattern):
+    if "order" not in pattern:
+        return False
+    sentence = next((s.group() for s in re.finditer(r"[^.!?\n]+", text) if s.start() <= pos < s.end()), "")
+    return bool(re.search(METHOD, sentence, re.I))
+
+
 # id, label, words that show it was mentioned, question
 COMMON = [
     ("date", "Deadline", r"\b(deadline|by|before|within|days?|weeks?|months?|asap|soon|urgent)\b", "What is the final deadline?"),
@@ -131,7 +142,7 @@ def analyze(ask: Ask, request: Request):
             summary = re.sub(rf"\b{adj.group(1)} +", "", summary, flags=re.I)
             status, question = "confirmed", ""
         for pattern, _, q in VAGUE:  # vague wording can never be Confirmed
-            if re.search(rf"\b({pattern})(?!\w)", quote, re.I):
+            if re.search(rf"\b({pattern})(?!\w)", quote, re.I) and not method_stated(text, start, pattern):
                 status, question = "unclear", question or f'{q} (about "{quote}")'
         if status == "unclear" and not question:
             question = f'What exactly do you mean by "{quote}"?'
@@ -146,6 +157,8 @@ def analyze(ask: Ask, request: Request):
 
     for pattern, category, q in VAGUE:  # fixed rules catch vague words the AI missed
         for m in re.finditer(rf"\b({pattern})(?!\w)", text, re.I):
+            if method_stated(text, m.start(), pattern):
+                continue
             if not any(x["status"] == "unclear" and x["start"] <= m.start() < x["end"] for x in points):
                 points.append(point("unclear", category, f'"{m.group()}" needs a clear meaning', q, m.group(), m.start()))
 
