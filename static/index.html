@@ -22,7 +22,7 @@ button{cursor:pointer;font-weight:600}
 mark.confirmed{background:var(--confirmed)}mark.unclear{background:var(--unclear)}
 .point{border:1px solid var(--line);border-left:8px solid;border-radius:6px;padding:8px 10px;margin-bottom:8px;background:#fff}
 .point.confirmed{border-left-color:#3f9d5a}.point.unclear{border-left-color:#d99b00}.point.missing{border-left-color:#c73652}.point.added{border-left-color:var(--blue)}
-.point input{flex:1;min-width:180px}
+.point textarea{flex:1 0 100%;resize:none;overflow:hidden}
 .note{font-size:.92rem;color:#4c5868}
 </style>
 </head>
@@ -77,19 +77,20 @@ function showSource(d){
   box.append(d.text.slice(at));
   $('unused').textContent=d.unused.length?'Check these, no point uses them: '+d.unused.join(' | '):'';
 }
+function grow(t){t.style.height='auto';t.style.height=t.scrollHeight+2+'px'}
 function showPoints(){
   const box=$('points');box.textContent='';
   pts.forEach((p,i)=>{
-    const card=el('div','','point '+p.status),row=el('div','','row'),sel=el('select'),inp=el('input'),del=el('button','Remove');
+    const card=el('div','','point '+p.status),row=el('div','','row'),sel=el('select'),inp=el('textarea'),del=el('button','Remove');
     (p.quote?['confirmed','unclear','added']:['missing','added']).forEach(s=>sel.add(new Option(LABEL[s],s)));
-    sel.value=p.status;sel.setAttribute('aria-label','Label');inp.value=p.summary;inp.setAttribute('aria-label','Point');
+    sel.value=p.status;sel.setAttribute('aria-label','Label');inp.rows=1;inp.value=p.summary;inp.setAttribute('aria-label','Point');
     sel.onchange=()=>{p.status=sel.value;card.className='point '+p.status;build()};
-    inp.oninput=()=>{p.summary=inp.value;p.status=sel.value='added';card.className='point added';build()};
+    inp.oninput=()=>{grow(inp);p.summary=inp.value.replace(/\n+/g,' ');p.status=sel.value='added';card.className='point added';build()};
     del.onclick=()=>{pts.splice(i,1);showPoints();build()};
-    row.append(sel,inp,del);card.append(row);
+    row.append(sel,del,inp);card.append(row);
     if(p.quote)card.append(el('div','Client wrote: “'+p.quote+'”','note'));
     if(p.question)card.append(el('div','Ask: '+p.question,'note'));
-    box.append(card);
+    box.append(card);grow(inp);
   });
 }
 function questions(){
